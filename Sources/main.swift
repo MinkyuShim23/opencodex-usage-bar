@@ -3,7 +3,8 @@ import Foundation
 
 // usage-bar — a menu bar readout of Claude and GPT subscription usage.
 //
-// Usage windows come from the local opencodex proxy (127.0.0.1:10100). Two balances the proxy
+// Claude and GPT usage windows come from the local opencodex proxy (127.0.0.1:10100).
+// Antigravity windows come from the official CLI (agy usage --json). Two balances the proxy
 // does not expose (Claude extra usage, GPT credits) are read directly from Anthropic and
 // ChatGPT with the access tokens the proxy and Codex already hold. Those tokens are only
 // read, never refreshed: refreshing would rotate them out from under the proxy.
@@ -31,6 +32,8 @@ let forcedMinGap: TimeInterval = 600
 let creditInterval: TimeInterval = 600
 let creditMinGap: TimeInterval = 300
 let staleAfter: TimeInterval = 900
+let agyPath = NSString(string: "~/.local/bin/agy").expandingTildeInPath
+let antigravityInterval: TimeInterval = 300
 let warnPercent = 70.0
 let dangerPercent = 90.0
 
@@ -61,26 +64,15 @@ struct Snapshot {
     var gptOK = false
     var antigravityOK = false
 
-    // Claude through Antigravity is left out: Claude has its own plan above it. 5-hour windows
-    // appear only once they are in use.
+    // 5-hour windows appear only once they are in use.
     var antigravityShown: [NamedWindow] {
-        antigravity.filter { !$0.name.hasPrefix("Claude ") && ($0.name.hasSuffix("weekly") || $0.window.percent > 0) }
+        antigravity.filter { $0.name.hasSuffix("weekly") || $0.window.percent >= 0.5 }
     }
 
     // The menu bar shows the busiest weekly Antigravity window, matching the other weekly values.
     var antigravityTitle: Window? {
         antigravityShown.filter { $0.name.hasSuffix("weekly") }.map(\.window).max { $0.percent < $1.percent }
     }
-}
-
-// The proxy labels Antigravity windows by model group, abbreviated ("Gem", "Cla (Weekly)").
-// Unlabeled windows are the 5-hour ones. Unknown groups keep the proxy's name.
-func antigravityName(_ label: String) -> String {
-    let weekly = label.lowercased().contains("(weekly)")
-    let base = label.replacingOccurrences(of: "(Weekly)", with: "", options: .caseInsensitive)
-        .trimmingCharacters(in: .whitespaces)
-    let group = ["Gem": "Gemini", "Cla": "Claude"][base] ?? base
-    return group + (weekly ? " weekly" : " 5-hour")
 }
 
 struct ExtraUsage {
@@ -172,8 +164,62 @@ func readJSONFile(_ path: String) -> [String: Any]? {
     return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
 }
 
+// Antigravity quota is read with the official CLI, never through the proxy: the Antigravity
+// login has to stay inside Google's own runtime. Each read starts the CLI, so a good result is
+// reused for five minutes.
+var antigravityCache: (at: Date, windows: [NamedWindow]) = (.distantPast, [])
+
+func runAgyUsage() async -> [String: Any]? {
+    await withCheckedContinuation { (continuation: CheckedContinuation<[String: Any]?, Never>) in
+        DispatchQueue.global().async {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: agyPath)
+            process.arguments = ["usage", "--json"]
+            let output = Pipe()
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            guard (try? process.run()) != nil else { continuation.resume(returning: nil); return }
+            let killer = DispatchWorkItem { if process.isRunning { process.terminate() } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: killer)
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            killer.cancel()
+            // Log lines can precede the JSON; the report is the last line that opens an object.
+            let text = String(data: data, encoding: .utf8) ?? ""
+            let line = text.split(whereSeparator: \.isNewline).last { $0.hasPrefix("{") }
+            let json = line.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+            continuation.resume(returning: json as? [String: Any])
+        }
+    }
+}
+
+// Groups are "Gemini Models" and "Claude and GPT models"; each has a weekly and a 5-hour bucket
+// reported as the fraction that remains.
+func loadAntigravity(force: Bool) async -> [NamedWindow] {
+    if !force, Date().timeIntervalSince(antigravityCache.at) < antigravityInterval { return antigravityCache.windows }
+    guard let root = await runAgyUsage(),
+          let data = (root["command"] as? [String: Any])?["data"] as? [String: Any],
+          let groups = data["groups"] as? [[String: Any]] else { return [] }
+    let iso = ISO8601DateFormatter()
+    var windows: [NamedWindow] = []
+    for group in groups {
+        let name = (group["name"] as? String ?? "").split(separator: " ").first.map(String.init) ?? ""
+        for bucket in group["buckets"] as? [[String: Any]] ?? [] {
+            guard let remaining = asNumber(bucket["remaining_fraction"]) else { continue }
+            let weekly = (bucket["window"] as? String) == "weekly"
+            let reset = (bucket["reset_time"] as? String).flatMap { iso.date(from: $0) }
+            windows.append(NamedWindow(name: name + (weekly ? " weekly" : " 5-hour"),
+                                       window: Window(percent: (1 - remaining) * 100, resetAt: reset)))
+        }
+    }
+    if !windows.isEmpty { antigravityCache = (Date(), windows) }
+    return windows
+}
+
 func loadSnapshot(force: Bool = false) async -> Snapshot {
     var snapshot = Snapshot()
+    snapshot.antigravity = await loadAntigravity(force: force)
+    snapshot.antigravityOK = !snapshot.antigravity.isEmpty
     guard let token = readToken() else { return snapshot }
 
     // A forced read makes the proxy re-probe upstream, which also refreshes its Codex store,
@@ -200,16 +246,6 @@ func loadSnapshot(force: Bool = false) async -> Snapshot {
             snapshot.resetCredits = asNumber(account["resetCredits"]).map { Int($0) }
             snapshot.gptOK = snapshot.gptWeekly != nil
         }
-    }
-
-    if let reports = providers?["reports"] as? [[String: Any]],
-       let google = reports.first(where: { ($0["provider"] as? String) == "google-antigravity" }),
-       let windows = (google["quota"] as? [String: Any])?["customWindows"] as? [[String: Any]] {
-        snapshot.antigravity = windows.compactMap { row in
-            guard let label = row["label"] as? String, let window = makeWindow(row["percent"], row["resetAt"]) else { return nil }
-            return NamedWindow(name: antigravityName(label), window: window)
-        }
-        snapshot.antigravityOK = !snapshot.antigravity.isEmpty
     }
 
     return snapshot

@@ -13,8 +13,8 @@ The Gemini value is the busiest Antigravity weekly window; it appears only when 
 set up. Bars turn orange at 70% and red at 90%.
 
 To keep the menu short, some rows appear only when they carry information: reset rows when a
-reset is left, Antigravity 5-hour rows once they are in use. Claude windows inside Antigravity
-are not shown, because Claude has its own section. Section headers carry the plan names, set at
+reset is left, Antigravity 5-hour rows once they are in use. Antigravity has two groups, Gemini
+and Claude (its "Claude and GPT models" quota). Section headers carry the plan names, set at
 the top of `Sources/main.swift` (the proxy does not report them).
 
 Logos come from [Simple Icons](https://simpleicons.org) (CC0) in `icons/`. The brands belong to
@@ -29,11 +29,15 @@ drops the Fable limit while Anthropic marks it inactive, so the app then reads i
 Mostly from the local [opencodex](https://www.npmjs.com/package/@bitkyc08/opencodex)
 proxy (`127.0.0.1:10100`), authenticated with `~/.opencodex/admin-api-token`.
 
-- `/api/provider-quotas` — Anthropic 5-hour, weekly, and Fable; Google Antigravity windows
+- `/api/provider-quotas` — Anthropic 5-hour, weekly, and Fable
 - `/api/codex-auth/quota` — Codex weekly and reset credits
 - `/api/anthropic/reset-grants` — Claude usage-limit reset grants
 - `/api/codex-auth/reset-credits?accountId=__main__` — GPT reset credits with expiry dates
 - `/api/request-history?limit=1` — only to notice that a request just finished
+
+Google Antigravity windows come from the official CLI: `~/.local/bin/agy usage --json`, at most
+once every five minutes. The Antigravity login stays inside the official CLI and is never sent
+through the proxy.
 
 Two balances the proxy reads but does not expose are fetched directly:
 
@@ -128,7 +132,7 @@ Extra usage   $0.00 / $15.00 this month
 Resets        2 left · next expires 12/11
 Google AI Pro
 Gemini weekly ░░░░░░░░░░   3%   11/27 19:30 (in 6.3d)
-Argon weekly  ░░░░░░░░░░   0%   11/27 19:31 (in 6.3d)
+Claude weekly ░░░░░░░░░░   0%   11/27 19:31 (in 6.3d)
 ```
 
 ## Icon
