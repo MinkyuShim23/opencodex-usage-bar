@@ -194,7 +194,8 @@ func runAgyUsage() async -> [String: Any]? {
 }
 
 // Groups are "Gemini Models" and "Claude and GPT models"; each has a weekly and a 5-hour bucket
-// reported as the fraction that remains.
+// reported as the fraction that remains. Only the Gemini group is shown: Claude already has its
+// own section, and its Antigravity quota would otherwise set the Google value in the menu bar.
 func loadAntigravity(force: Bool) async -> [NamedWindow] {
     if !force, Date().timeIntervalSince(antigravityCache.at) < antigravityInterval { return antigravityCache.windows }
     guard let root = await runAgyUsage(),
@@ -204,6 +205,7 @@ func loadAntigravity(force: Bool) async -> [NamedWindow] {
     var windows: [NamedWindow] = []
     for group in groups {
         let name = (group["name"] as? String ?? "").split(separator: " ").first.map(String.init) ?? ""
+        guard name == "Gemini" else { continue }
         for bucket in group["buckets"] as? [[String: Any]] ?? [] {
             guard let remaining = asNumber(bucket["remaining_fraction"]) else { continue }
             let weekly = (bucket["window"] as? String) == "weekly"

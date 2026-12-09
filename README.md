@@ -13,9 +13,9 @@ The Gemini value is the busiest Antigravity weekly window; it appears only when 
 set up. Bars turn orange at 70% and red at 90%.
 
 To keep the menu short, some rows appear only when they carry information: reset rows when a
-reset is left, Antigravity 5-hour rows once they are in use. Antigravity has two groups, Gemini
-and Claude (its "Claude and GPT models" quota). Section headers carry the plan names, set at
-the top of `Sources/main.swift` (the proxy does not report them).
+reset is left, Antigravity 5-hour rows once they are in use. Only the Antigravity Gemini group
+is shown; its "Claude and GPT models" quota is left out. Section headers carry the plan names,
+set at the top of `Sources/main.swift` (the proxy does not report them).
 
 Logos come from [Simple Icons](https://simpleicons.org) (CC0) in `icons/`. The brands belong to
 their owners.
@@ -132,7 +132,6 @@ Extra usage   $0.00 / $15.00 this month
 Resets        2 left · next expires 12/11
 Google AI Pro
 Gemini weekly ░░░░░░░░░░   3%   11/27 19:30 (in 6.3d)
-Claude weekly ░░░░░░░░░░   0%   11/27 19:31 (in 6.3d)
 ```
 
 ## Icon
